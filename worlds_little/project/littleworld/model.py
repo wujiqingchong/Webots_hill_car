@@ -9,20 +9,22 @@ class WebotsGridCarEnv(gym.Env):
         # 1. 初始化 Webots Supervisor
         self.robot = Supervisor()
         self.timestep = int(self.robot.getBasicTimeStep())
-
         self.size = size
 
-        # 2. 获取设备句柄
-        # 机器人 DEF 名为 "PIONEER_3AT"
+        # 2. 获取机器人句柄
         self.robot_node = self.robot.getSelf()
         self.trans_field = self.robot_node.getField("translation")
         self.rot_field = self.robot_node.getField("rotation")
 
-        # 增加对 UnevenTerrain 节点的句柄获取，用于 reset 时改高度
+        # 地形句柄 (注意：检查你的 DEF 是否真的是 UNEVE_TERRAIN 少个 N)
         self.terrain_node = self.robot.getFromDef("UNEVE_TERRAIN")
         self.seed_field = self.terrain_node.getField("randomSeed")
 
-        # 获取电机 (Pioneer 3-AT 四轮)
+        # 3. 获取目标点（光柱）句柄
+        self.goal_node = self.robot.getFromDef("GOAL_MARKER")
+        self.goal_pos = np.array([0.0, 0.0, 0.0])  # 存储 3D 坐标
+
+        # 4. 获取电机 (Pioneer 3-AT)
         self.motors = []
         for name in ['front left wheel', 'front right wheel', 'back left wheel', 'back right wheel']:
             m = self.robot.getDevice(name)
@@ -30,7 +32,7 @@ class WebotsGridCarEnv(gym.Env):
             m.setVelocity(0.0)
             self.motors.append(m)
 
-        # 获取传感器
+        # 5. 获取传感器
         self.rangefinder = self.robot.getDevice("range-finder")
         self.rangefinder.enable(self.timestep)
         self.gps = self.robot.getDevice("gps")
@@ -38,174 +40,265 @@ class WebotsGridCarEnv(gym.Env):
         self.compass = self.robot.getDevice("compass")
         self.compass.enable(self.timestep)
 
-        # 获取 13 个障碍物节点 (假设 DEF 为 OBS0, OBS1...OBS12)
-        self.obs_nodes = []
-        for i in range(13):
-            node = self.robot.getFromDef(f"OBSTACLE{i}")
-            if node: self.obs_nodes.append(node)
+        # 新增：IMU 传感器用于感知坡度（需要在 Webots 中给小车加一个 InertialUnit 节点）
+        self.imu = self.robot.getDevice("inertial unit")
+        if self.imu:
+            self.imu.enable(self.timestep)
 
-        # 观察空间增加：16路采样 + 目标距 + 目标角 + 自身当前线速 + 自身当前角速 = 20维
-        self.observation_space = spaces.Box(low=-1, high=1, shape=(20,), dtype=np.float32)
-        # 维度 0: 线速度映射 (前进/后退)
-        # 维度 1: 角速度映射 (左转/右转)
+        # 6. 获取 11 棵树的句柄
+        self.obs_nodes = []
+        for i in range(11):  # 对应你说的 13 棵树
+            node = self.robot.getFromDef(f"OBSTACLE{i}")
+            if node:
+                self.obs_nodes.append(node)
+
+        # 7. 观测空间 (22维)
+        # 目标(3)+Rangefinder(16)+速度(2)+俯仰角(1) = 22
+        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(38,), dtype=np.float32)
+
+        # 动作空间保持不变
         self.action_space = spaces.Box(
             low=np.array([-1.0, -1.0]),
             high=np.array([1.0, 1.0]),
             dtype=np.float32
         )
 
-        # 物理限制（参考 Pioneer 3-AT 性能）
-        self.max_linear_speed = 0.5  # m/s
-        self.max_angular_speed = 1.0  # rad/s
-        self.wheel_base = 0.4  # 轮距，Pioneer 3-AT 约为 0.4m
-        self.wheel_radius = 0.11  # 轮子半径
+        # 8. 机器人物理结构参数 (Pioneer 3-AT 标准值)
+        self.wheel_radius = 0.11  # 轮子半径 (米)
+        self.wheel_base = 0.4  # 左右轮间距 (米)
 
+        # 8. 物理限制
+        self.max_linear_speed = 0.5
+        self.max_angular_speed = 1.0
+
+        # 内部状态记录
         self.current_v = 0.0
         self.current_omega = 0.0
+        self.reset_counter = 0  # 用于每 20 轮变换地形
+
+        # 记录上一次的位置，初始设为 None
+        self.prev_agent_pos = None
+        # 记录卡住的步数
+        self.stuck_steps = 0
 
     def _get_real_pose(self):
-        """从 GPS 和 Compass 获取真实位置和朝向
-            Returns :位置、方向角
-        """
-        pos = self.gps.getValues()  # [x, y, z]
-        # Webots 平面通常是 XZ，我们映射到 2D 坐标
-        # 偏移 +10 是为了把 Webots 的 (-10, 10) 映射到 Env 的 (0, 20)
-        x, z = pos[0] + 12.5, pos[2] + 12.5
+        """获取 3D 坐标和偏航角(Yaw)"""
+        pos = self.gps.getValues()  # [x, y, z] 原生坐标
 
-        # 计算朝向角 (rad)
+        # 获取朝向角 (Yaw)
         com = self.compass.getValues()
+        # Webots 中 Y 是向上，水平面是 XZ
+        # 所以 arctan2(z, x) 得到的是在地平面上的朝向
         theta = np.arctan2(com[2], com[0])
-        return np.array([x, z]), theta
+
+        return np.array(pos), theta  # 直接返回 [x, y, z] 和 theta
 
     def _get_obs(self):
-        # agent_pos 应该是 [x, y, z]，其中 y 是高度
+        # 1. 获取 3D 位置 [x, y, z] 和 朝向
         agent_pos, agent_theta = self._get_real_pose()
 
-        # 获取小车的 3D 姿态（除了偏航角 theta，还需要俯仰角 pitch）
-        # 假设你通过惯性传感器或 Supervisor 获取到俯仰角
-        # pitch > 0 表示上坡，pitch < 0 表示下坡
+        # 2. 目标向量计算
+        vec_to_goal = self.goal_pos - agent_pos
+        dist_h = np.linalg.norm([vec_to_goal[0], vec_to_goal[2]])
+        dist_3d = np.linalg.norm(vec_to_goal)
+
+        # 3. 角度偏差
+        angle_to_goal_h = self._normalize_angle(np.arctan2(vec_to_goal[2], vec_to_goal[0]) - agent_theta)
+        angle_to_goal_v = np.arctan2(vec_to_goal[1], dist_h + 1e-6)
+
+        # 4. 获取坡度感官
         agent_pitch = self._get_pitch()
 
-        # 1. 计算目标的 3D 相对位置
-        # 假设 self.goal_pos 现在是 [x, y, z]
-        vec_to_goal = self.goal_pos - agent_pos
-        dist_goal_3d = np.linalg.norm(vec_to_goal)
+        # 5. Rangefinder 双层采样 (针对 160x90 优化)
+        # getRangeImageArray 返回 [width][height]，转置后 raw_range_2d 为 (90, 160)
+        raw_range_2d = np.array(self.rangefinder.getRangeImageArray()).T
+        max_r = self.rangefinder.getMaxRange()
 
-        # 水平角度偏差 (Yaw Error)
-        angle_to_goal_h = self._normalize_angle(np.arctan2(vec_to_goal[2], vec_to_goal[0]) - agent_theta)
+        # 水平方向采样 16 路 (每隔 10 个像素取一个)
+        col_indices = np.linspace(0, 159, 16).astype(int)
 
-        # 垂直角度偏差 (Pitch Error) - 告诉小车目标在上方还是下方
-        # 使用 arcsin(Δy / dist) 得到弧度
-        angle_to_goal_v = np.arcsin(np.clip(vec_to_goal[1] / (dist_goal_3d + 1e-6), -1, 1))
+        # --- 垂直行选择策略 ---
+        # row_upper (30行): 位于视野上部，专门看树干。即便小车抬头，也能看到远处的障碍。
+        row_upper = 30
+        # row_lower (75行): 位于视野下部。在 90 像素的总高度中，75 行正好能看到前方 1-2 米处的地面。
+        row_lower = 75
 
-        # 2. Rangefinder 16路采样（深度信息天然包含了一定的地形起伏）
-        raw_range_data = self.rangefinder.getRangeImage()
-        width = self.rangefinder.getWidth()
-        indices = np.linspace(0, width - 1, 16).astype(int)
-        # Rangefinder 读数越大代表越远，这里进行归一化
-        scan_ranges = [np.clip(raw_range_data[i] / self.rangefinder.getMaxRange(), 0, 1) for i in indices]
+        scan_upper = [np.clip(raw_range_2d[row_upper, c] / max_r, 0, 1) for c in col_indices]
+        scan_lower = [np.clip(raw_range_2d[row_lower, c] / max_r, 0, 1) for c in col_indices]
 
-        # 3. 自身物理状态
+        scan_ranges_32 = np.concatenate([scan_upper, scan_lower])
+
+        # 6. 状态归一化
         norm_v = self.current_v / self.max_linear_speed
         norm_omega = self.current_omega / self.max_angular_speed
-        # 归一化俯仰角（假设最大安全坡度为 45度，即 0.78 rad）
         norm_pitch = np.clip(agent_pitch / 0.78, -1, 1)
 
-        # 拼接观测向量
+        # 7. 最终拼接 (38维)
         return np.concatenate([
-            [np.clip(dist_goal_3d / 35.0, 0, 1)],  # 考虑到 25x25 加上 4m 高度，对角线变长了
-            [angle_to_goal_h / np.pi],  # 归一化到 [-1, 1]
-            [angle_to_goal_v / (np.pi / 2)],  # 垂直偏差归一化
-            scan_ranges,  # 16路深度
-            [norm_v, norm_omega],  # 速度
-            [norm_pitch]  # 坡度感官
+            [np.clip(dist_3d / 30.0, 0, 1)],
+            [angle_to_goal_h / np.pi],
+            [angle_to_goal_v / (np.pi / 2)],
+            scan_ranges_32,
+            [norm_v, norm_omega],
+            [norm_pitch]
         ]).astype(np.float32)
 
+    def _get_pitch(self):
+        """获取小车的俯仰角"""
+        if self.imu:
+            # roll, pitch, yaw
+            rpy = self.imu.getRollPitchYaw()
+            return rpy[1]  # Webots 中通常 index 1 是 pitch
+        return 0.0
+
     def step(self, action):
-        # 1. 执行动作：将 v, omega 转换为轮速
+        # 1. 动作转换与电机控制 (保持不变)
         target_v = ((action[0] + 1.0) / 2.0) * self.max_linear_speed
         target_omega = action[1] * self.max_angular_speed
 
-        # 差速模型公式
+        # 差速模型
         v_l = float((target_v - target_omega * self.wheel_base / 2.0) / self.wheel_radius)
         v_r = float((target_v + target_omega * self.wheel_base / 2.0) / self.wheel_radius)
+        for i, v in enumerate([v_l, v_r, v_l, v_r]):
+            self.motors[i].setVelocity(v)
 
-        # 设置电机速度
-        self.motors[0].setVelocity(v_l)  # 左前
-        self.motors[1].setVelocity(v_r)  # 右前
-        self.motors[2].setVelocity(v_l)  # 左后
-        self.motors[3].setVelocity(v_r)  # 右后
-
-        # Webots 仿真步进
-        # self.robot.step(self.timestep)
-        # 在 step 中执行多次物理步进
-        for _ in range(4):  # 一个 RL Step 包含 4 个仿真步进
-            if self.robot.step(self.timestep) == -1:
-                break
-
+        # Webots 步进 (保持 4 个步进以获得稳定的物理反馈)
+        for _ in range(4):
+            if self.robot.step(self.timestep) == -1: break
         self.current_v, self.current_omega = target_v, target_omega
 
-        # 2. 获取新状态并计算奖励
+        # 2. 获取位置和姿态
         agent_pos, agent_theta = self._get_real_pose()
-        new_dist = np.linalg.norm(agent_pos - self.goal_pos)
+        # agent_pitch = self._get_pitch()
+        # 获取 IMU 数据 (假设你已经在 __init__ 拿到了 self.imu 句柄)
+        # Webots 的 getRollPitchYaw 返回 [roll, pitch, yaw]
+        # 安全获取 IMU 数据
+        if self.imu:
+            rpy = self.imu.getRollPitchYaw()
+            roll, pitch = rpy[0], rpy[1]
+        else:
+            roll, pitch = 0.0, 0.0
 
-        # 碰撞与边界检查
+        # 计算距离 (成功判定用 2D，奖励计算用 3D)
+        dist_2d = np.linalg.norm(agent_pos[[0, 2]] - self.goal_pos[[0, 2]])
+        dist_3d = np.linalg.norm(agent_pos - self.goal_pos)
+
+        # --- 深度数据空间分层处理 ---
+        # getRangeImageArray 返回的是 [width][height] 的列表，转置后变为 (90, 160)
+        # 这样索引就是 [行(高度), 列(宽度)]
+        raw_range_2d = np.array(self.rangefinder.getRangeImageArray()).T
+
+        # 碰撞判定危险区：只看视野的上半部分 (0 到 60 行)
+        # 60 行以下的数据（60-90行）通常是脚下的地面，我们要忽略它
+        collision_zone = raw_range_2d[0:60, :]
+        min_dist_collision = np.min(collision_zone)
+
+        # 用于压力场的距离（可以稍微宽泛一点，包含中下部视野，但不包含最底部的几行）
+        pressure_zone = raw_range_2d[0:75, :]
+        min_dist_pressure = np.min(pressure_zone)
+
         terminated = False
-        raw_range = self.rangefinder.getRangeImage()
-        # 直接使用 numpy 处理，速度提升 100 倍
-        min_dist = np.min(raw_range)
 
-        # --- 第一优先级：终点判定 (必须最先判断，且独立于其他奖励) ---
-        if new_dist < 0.8: #原来是0.8
-            reward = 100.0
-            terminated = True
-            print("Goal Reached!")
-            return self._get_obs(), float(reward), terminated, False, {}
 
-        # --- 第二优先级：死亡判定 (撞墙或撞障) ---
-        # 物理边界检查 (墙)
-        out_of_bounds = not (0.2 < agent_pos[0] < 19.8 and 0.2 < agent_pos[1] < 19.8)
-        # 传感器碰撞检查 (障碍物)
-        collision = min_dist < 0.28
 
-        if out_of_bounds or collision:
-            reward = -30.0
-            terminated = True
-            if out_of_bounds:
-                print("Hit Wall!")
+        # --- 优先级 2：死亡判定 (注意这里的碰撞逻辑变化) ---
+        # 边界检查
+        out_of_bounds = np.any(np.abs(agent_pos[[0, 2]]) > 12.2)
+        # 传感器碰撞 (只看上半视野)
+        collision = min_dist_collision < 0.25
+        # 翻车 (1.22 rad ≈ 70度)
+        flipped = abs(roll) > 1.22 or abs(pitch) > 1.22
+        # 静止超时（卡死）判定
+        is_stuck = False
+        # 如果线速度很小但角速度很大，说明在原地转圈
+        spinning_too_much = (target_v < 0.05 and abs(target_omega) > 0.5)
+
+        if self.prev_agent_pos is not None:
+            movement = np.linalg.norm(agent_pos - self.prev_agent_pos)
+            if movement < 0.01 or spinning_too_much:
+                self.stuck_steps += 1
             else:
-                print("Hit Obstacle!")
-            return self._get_obs(), float(reward), terminated, False, {}
+                self.stuck_steps = 0
 
-        # --- 第三阶段：过程奖励计算 (仅在没结束时运行) ---
-        # 1. 基础距离奖
-        reward = (self.prev_dist - new_dist) * 12.0
-        self.prev_dist = new_dist
-        # 航向奖励
-        angle_diff = abs(self._normalize_angle(np.arctan2(self.goal_pos[1] - agent_pos[1],
-                                                          self.goal_pos[0] - agent_pos[0]) - agent_theta))
-        if target_v > 0.05:
-            reward += 0.1 * (1.0 - angle_diff) * (target_v / self.max_linear_speed)
+            if self.stuck_steps >= 150:  # 稍微放宽到 150 步
+                is_stuck = True
+                print("Spinning or Stuck Detected! Resetting...")
 
-        # 3. 近场磁铁引导 (这是额外的加成，不使用 elif)
-        if new_dist < 3.0:
-            reward += 10.0 * (2.0 - new_dist)
+        # 更新上一次的位置，供下一步使用
+        self.prev_agent_pos = agent_pos.copy()
 
-        # 4.非线性压力场：距离越近，痛苦程度指数级上升
-        if min_dist < 0.6:
-            reward -= 0.5 * (0.6 - min_dist) ** 2  # 平方惩罚
+# --- 优先级 1：终点判定 (2D) ---
+        if dist_2d < 0.8:
+            print("Goal Reached!")
+            return self._get_obs(), 150.0, True, False, {}
 
-        return self._get_obs(), float(reward), terminated, False, {}
+        # 只要满足 边界、碰撞、翻车 或 卡死 任意一个，就重置环境
+        if out_of_bounds or collision or flipped or is_stuck:
+            if flipped:
+                print(f"Flipped Over! (Pitch/Roll exceeded 70 deg)")
+                reward = -100.0
+            elif is_stuck:
+                print("Stuck Detected! (No movement)")
+                reward = -20.0
+            elif collision:
+                print(f"Hit Obstacle! (Dist: {min_dist_collision:.2f}m)")
+                reward = -50.0
+            else:
+                print("Out of Bounds!")
+                reward = -50.0
 
+            # 记得在返回前重置计数器，防止影响下一次 Episode
+            self.stuck_steps = 0
+            self.prev_agent_pos = None
+
+            return self._get_obs(), float(reward), True, False, {}
+
+        # --- 优先级 3：过程奖励 (Reward Shaping) ---
+        # 1. 3D 距离增量奖
+        reward = (self.prev_dist_3d - dist_3d) * 15.0
+        self.prev_dist_3d = dist_3d
+
+        #
+
+        # 2. 航向引导奖
+        target_angle = np.arctan2(self.goal_pos[2] - agent_pos[2], self.goal_pos[0] - agent_pos[0])
+        # 这里的 _normalize_angle 已经改成了返回弧度
+        angle_diff_rad = self._normalize_angle(target_angle - agent_theta)
+
+        if target_v > 0.1:
+            # 归一化到 [0, 1]，0 代表背对目标，1 代表正对目标
+            reward += 0.5 * (1.0 - abs(angle_diff_rad) / np.pi) * (target_v / self.max_linear_speed)
+        else:
+            # 如果线速度太小却在转弯，稍微扣一点分
+            reward -= 0.05
+        # 3. 姿态稳定性惩罚 (由于 4 米落差，这个很重要)
+        # 惩罚绝对值，鼓励寻找平坦路径
+        reward -= abs(pitch) * 0.1
+
+        # 4. 近场磁铁奖与非线性压力场
+        if dist_3d < 3.0:
+            reward += 5.0 * (3.0 - dist_3d)
+
+        # 使用压力场区域的最小值进行避障惩罚
+        if min_dist_pressure < 0.6:
+            reward -= 1.0 * (0.6 - min_dist_pressure) ** 2
+
+
+        return self._get_obs(), float(reward), False, False, {}
+
+    # --- 修改 _normalize_angle 函数 ---
     def _normalize_angle(self, angle):
-        """将角度映射到 [-1, 1] 对应 [-pi, pi]"""
+        """将角度映射到 [-pi, pi]"""
         while angle > np.pi: angle -= 2 * np.pi
         while angle < -np.pi: angle += 2 * np.pi
-        return angle / np.pi
+        return angle  # 去掉这里的 / np.pi
 
     def reset(self, seed=None, options=None):
         # 这里的 super().reset 会处理 self.np_random 的初始化
         super().reset(seed=seed)
+
+        self.stuck_steps = 0
+        self.prev_agent_pos = None
 
         # 初始化重置计数器（如果不存在）
         if not hasattr(self, 'reset_counter'):
@@ -218,10 +311,10 @@ class WebotsGridCarEnv(gym.Env):
 
         if should_heavy_reset:
             # 1. 动态变换地形：每 20 轮换一个坑洼布局
-            new_seed = self.np_random.randint(0, 9999)
+            new_seed = self.np_random.integers(0, 9999)
             self.seed_field.setSFInt32(int(new_seed))
 
-            # 2. 随机移动 13 棵树并“物理沉降”
+            # 2. 随机移动 11 棵树并“物理沉降”
             for node in self.obs_nodes:
                 nx = self.np_random.uniform(-11, 11)
                 nz = self.np_random.uniform(-11, 11)
@@ -240,29 +333,43 @@ class WebotsGridCarEnv(gym.Env):
             for _ in range(50):
                 self.robot.step(self.timestep)
 
+            # 5. 随机放置目标点 (Goal)
+            # 注意：如果你的目标点也是 Solid，记得也要给它设置高度或物理沉降
+            gx = self.np_random.uniform(-11, 11)
+            gz = self.np_random.uniform(-11, 11)
+            # 确保目标点不要刷在树中间或者离小车太近
+            self.goal_pos = np.array([gx, 4.0, gz])
+            # 如果目标点节点存在，更新它的位置（这里假设你有 goal_node）
+            if hasattr(self, 'goal_node') and self.goal_node:
+                self.goal_node.getField("translation").setSFVec3f([gx, 4.0, gz])
+
+
         # --- 以下是每一轮 Episode 都要执行的轻量重置 ---
 
         # 4. 重置小车位置
         # 即使地形没变，小车的起点也可以稍微加一点随机扰动，增加泛化性
         start_x = self.np_random.uniform(-0.5, 0.5)
         start_z = self.np_random.uniform(-0.5, 0.5)
-        self.trans_field.setSFVec3f([start_x, 0.5, start_z])
+        self.trans_field.setSFVec3f([start_x, 0.3, start_z])
         self.robot_node.resetPhysics()
+        # 在 reset 函数里重置位置后加入：
+        self.trans_field.setSFVec3f([start_x, 0.5, start_z])  # 你原来的代码
+        self.rot_field.setSFRotation([0, 1, 0, 0])  # 强制车体水平（0,1,0 是轴，0是弧度）
+        # 核心：彻底切断动量
+        self.robot_node.resetPhysics()
+        self.robot_node.setVelocity([0, 0, 0, 0, 0, 0])  # [vx, vy, vz, wx, wy, wz] 全部清零
+        #手动把所有电机速度归零
+        for motor in self.motors:
+            motor.setVelocity(0.0)
+        self.current_v = 0.0
+        self.current_omega = 0.0
 
-        # 5. 随机放置目标点 (Goal)
-        # 注意：如果你的目标点也是 Solid，记得也要给它设置高度或物理沉降
-        gx = self.np_random.uniform(-11, 11)
-        gz = self.np_random.uniform(-11, 11)
-        # 确保目标点不要刷在树中间或者离小车太近
-        self.goal_pos = np.array([gx, gz])
-        # 如果目标点节点存在，更新它的位置（这里假设你有 goal_node）
-        if hasattr(self, 'goal_node'):
-            self.goal_node.getField("translation").setSFVec3f([gx, 1.0, gz])
 
-        # 6. 获取沉降后的真实位置并计算初始距离
+
+        # --- 在 reset 函数最末尾修改 ---
         agent_pos, _ = self._get_real_pose()
-        # 假设 goal_pos 是 2D 坐标，计算 2D 欧氏距离
-        self.prev_dist = np.linalg.norm(agent_pos[:2] - self.goal_pos)
+        # 计算初始的 3D 欧氏距离
+        self.prev_dist_3d = np.linalg.norm(agent_pos - self.goal_pos)
 
         return self._get_obs(), {}
 

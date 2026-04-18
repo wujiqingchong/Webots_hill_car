@@ -10,7 +10,7 @@ from model import WebotsGridCarEnv
 
 def enjoy():
     # 1. 初始化环境 (建议把 size 保持和训练时一致)
-    raw_env = WebotsGridCarEnv(size=20)
+    raw_env = WebotsGridCarEnv(size=25)
     # 包装环境（必须和训练时的包装逻辑一致，否则模型会因为数据格式报错）
     env = Monitor(raw_env)
     env = DummyVecEnv([lambda: env])

@@ -10,8 +10,8 @@ WorldInfo {
   lineScale 0.04
 }
 Viewpoint {
-  orientation 0.11102472745042943 0.9878358300665593 0.10887553780013967 4.719697727928097
-  position -39.68660348556146 15.673629886144868 4.122099882090909
+  orientation 0.45235841974372826 0.764753047776442 0.45882963723325454 4.433663178520413
+  position -28.725195337278294 54.6565048449479 2.895588510954271
 }
 TexturedBackground {
 }
@@ -22,6 +22,8 @@ Pioneer3at {
   controller "<extern>"
   supervisor TRUE
   extensionSlot [
+    InertialUnit {
+    }
     Camera {
       translation 0 0.2 -0.25
       fieldOfView 1.52
@@ -42,7 +44,7 @@ Pioneer3at {
     }
   ]
 }
-UnevenTerrain {
+DEF UNEVE_TERRAIN UnevenTerrain {
   size 25 4 25
   xDimension 81
   zDimension 81
@@ -51,55 +53,8 @@ UnevenTerrain {
       scale 10 10
     }
   }
+  randomSeed 1042
   flatCenter TRUE
-}
-DEF tree0 Cypress {
-  translation 7.74584 1.89 8.5498
-  enableBoundingObject FALSE
-}
-DEF tree1 Cypress {
-  translation 2.10314 0 -0.931641
-  name "cypress tree(1)"
-}
-DEF tree2 Cypress {
-  translation -7.15375 1.02 7.02938
-  name "cypress tree(2)"
-}
-DEF tree3 Cypress {
-  translation -10.5212 1.75 -4.82062
-  name "cypress tree(3)"
-}
-DEF tree4 Cypress {
-  translation 0.681217 1.47 -7.64356
-  name "cypress tree(4)"
-}
-DEF tree5 Cypress {
-  translation -4.83095 1.04 8.23893
-  name "cypress tree(5)"
-}
-DEF tree6 Cypress {
-  translation 0.914529 0.77 2.27226
-  name "cypress tree(6)"
-}
-DEF tree7 Cypress {
-  translation 8.77927 2.12 -7.2626
-  name "cypress tree(7)"
-}
-DEF tree8 Cypress {
-  translation 4.81347 1.36 5.42788
-  name "cypress tree(8)"
-}
-DEF tree9 Cypress {
-  translation -8.60785 1.82 -9.90932
-  name "cypress tree(9)"
-}
-DEF tree10 Cypress {
-  translation 8.07709 2.12 -10.0787
-  name "cypress tree(10)"
-}
-DEF tree11 Cypress {
-  translation -12.1921 1.97 4.62667
-  name "cypress tree(11)"
 }
 Wall {
   translation 0 0 12.5
@@ -122,13 +77,14 @@ Wall {
   name "wall(3)"
   size 25 4 0.2
 }
-Solid {
-  translation -2.64354 4 -2.63186
+DEF tree0 Solid {
+  translation -1.52119 4 -7.14452
   children [
     Cypress {
       enableBoundingObject FALSE
     }
   ]
+  name "tree0"
   boundingObject Transform {
     translation 0 1.5 0
     children [
@@ -146,6 +102,270 @@ Solid {
     ]
   }
 }
-Solid {
+DEF tree1 Solid {
+  translation 0.94937 1.24 -5.07027
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(1)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree2 Solid {
+  translation 3.0365 1.08 4.12174
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(2)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree3 Solid {
+  translation -5.87547 2.47 8.21417
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(3)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree4 Solid {
+  translation -2.64354 4 -2.63186
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(4)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree5 Solid {
+  translation -6.03313 4 8.02084
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(5)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree6 Solid {
+  translation -2.60135 4 5.79241
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(6)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree7 Solid {
+  translation -2.79612 4 2.09185
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(7)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree8 Solid {
+  translation 2.2614 2.54 -2.43396
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(8)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree9 Solid {
+  translation -7.5235 1.79 -2.70629
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(9)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF tree10 Solid {
+  translation -2.32076 2.29 -9.2561
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  name "tree0(10)"
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+DEF GOAL_MARKER Solid {
+  translation 7.87 4 8.4
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0 1 0
+        transparency 0.7
+        emissiveColor 0 1 0
+      }
+      geometry Cylinder {
+        height 10
+        radius 0.05
+      }
+    }
+  ]
   name "goal"
 }
