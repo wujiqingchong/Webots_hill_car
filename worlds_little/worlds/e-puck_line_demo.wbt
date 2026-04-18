@@ -1,0 +1,151 @@
+#VRML_SIM R2021a utf8
+WorldInfo {
+  info [
+    "This behavior-based controller allows the e-puck robot to follow the black line, avoid obstacles and recover its path afterwards."
+    "This model of the e-puck is equipped with ground sensors, located at the front of the e-puck."
+    "Thanks to Jean-Christophe Zufferey (EPFL-LIS)."
+  ]
+  title "E-Puck"
+  coordinateSystem "NUE"
+  lineScale 0.04
+}
+Viewpoint {
+  orientation 0.11102472745042943 0.9878358300665593 0.10887553780013967 4.719697727928097
+  position -39.68660348556146 15.673629886144868 4.122099882090909
+}
+TexturedBackground {
+}
+TexturedBackgroundLight {
+}
+Pioneer3at {
+  translation 0 0 0
+  controller "<extern>"
+  supervisor TRUE
+  extensionSlot [
+    Camera {
+      translation 0 0.2 -0.25
+      fieldOfView 1.52
+      width 160
+      height 90
+    }
+    RangeFinder {
+      translation 0 0.2 -0.25
+      fieldOfView 1.52
+      width 160
+      height 90
+      minRange 0.07
+      maxRange 2
+    }
+    Compass {
+    }
+    GPS {
+    }
+  ]
+}
+UnevenTerrain {
+  size 25 4 25
+  xDimension 81
+  zDimension 81
+  appearance SandyGround {
+    textureTransform TextureTransform {
+      scale 10 10
+    }
+  }
+  flatCenter TRUE
+}
+DEF tree0 Cypress {
+  translation 7.74584 1.89 8.5498
+  enableBoundingObject FALSE
+}
+DEF tree1 Cypress {
+  translation 2.10314 0 -0.931641
+  name "cypress tree(1)"
+}
+DEF tree2 Cypress {
+  translation -7.15375 1.02 7.02938
+  name "cypress tree(2)"
+}
+DEF tree3 Cypress {
+  translation -10.5212 1.75 -4.82062
+  name "cypress tree(3)"
+}
+DEF tree4 Cypress {
+  translation 0.681217 1.47 -7.64356
+  name "cypress tree(4)"
+}
+DEF tree5 Cypress {
+  translation -4.83095 1.04 8.23893
+  name "cypress tree(5)"
+}
+DEF tree6 Cypress {
+  translation 0.914529 0.77 2.27226
+  name "cypress tree(6)"
+}
+DEF tree7 Cypress {
+  translation 8.77927 2.12 -7.2626
+  name "cypress tree(7)"
+}
+DEF tree8 Cypress {
+  translation 4.81347 1.36 5.42788
+  name "cypress tree(8)"
+}
+DEF tree9 Cypress {
+  translation -8.60785 1.82 -9.90932
+  name "cypress tree(9)"
+}
+DEF tree10 Cypress {
+  translation 8.07709 2.12 -10.0787
+  name "cypress tree(10)"
+}
+DEF tree11 Cypress {
+  translation -12.1921 1.97 4.62667
+  name "cypress tree(11)"
+}
+Wall {
+  translation 0 0 12.5
+  size 25 4 0.2
+}
+Wall {
+  translation -12.5 0 0
+  rotation 0 -1 0 -1.57
+  name "wall(1)"
+  size 25 4 0.2
+}
+Wall {
+  translation 12.5 0 0
+  rotation 0 1 0 1.57
+  name "wall(2)"
+  size 25 4 0.2
+}
+Wall {
+  translation 0 0 -12.5
+  name "wall(3)"
+  size 25 4 0.2
+}
+Solid {
+  translation -2.64354 4 -2.63186
+  children [
+    Cypress {
+      enableBoundingObject FALSE
+    }
+  ]
+  boundingObject Transform {
+    translation 0 1.5 0
+    children [
+      Cylinder {
+        height 3
+        radius 0.15
+      }
+    ]
+  }
+  physics Physics {
+    density -1
+    mass 50
+    centerOfMass [
+      0 -0.5 0
+    ]
+  }
+}
+Solid {
+  name "goal"
+}
