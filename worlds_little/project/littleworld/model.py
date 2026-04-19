@@ -47,8 +47,8 @@ class WebotsGridCarEnv(gym.Env):
 
         # 6. 获取 11 棵树的句柄
         self.obs_nodes = []
-        for i in range(11):  # 对应你说的 13 棵树
-            node = self.robot.getFromDef(f"OBSTACLE{i}")
+        for i in range(16):  # 对应你说的 13 棵树
+            node = self.robot.getFromDef(f"tree{i}")
             if node:
                 self.obs_nodes.append(node)
 
@@ -90,8 +90,7 @@ class WebotsGridCarEnv(gym.Env):
         # 获取朝向角 (Yaw)
         com = self.compass.getValues()
         # Webots 中 Y 是向上，水平面是 XZ
-        # 所以 arctan2(z, x) 得到的是在地平面上的朝向
-        theta = np.arctan2(com[2], com[0])
+        theta = np.arctan2(-com[0], -com[2])
 
         return np.array(pos), theta  # 直接返回 [x, y, z] 和 theta
 
@@ -312,7 +311,7 @@ class WebotsGridCarEnv(gym.Env):
         if self.robot.getTime() % 0.5 < 0.05:
             # angle_to_goal_h 是弧度，我们转成角度 (degree) 更直观
             deg = np.degrees(angle_diff_rad)
-            print(f"DEBUG -> 距离: {dist_3d:.2f}m | 水平夹角: {deg:.1f}° | 线速度: {target_v:.2f}")
+           # print(f"DEBUG -> 距离: {dist_3d:.2f}m | 水平夹角: {deg:.1f}° | 线速度: {target_v:.2f}")
 
         return self._get_obs(), float(reward), False, False, {}
 
@@ -336,7 +335,7 @@ class WebotsGridCarEnv(gym.Env):
 
         # 只有在第一轮，或者每隔 20 轮时，才真正重置地形和树木
         # 这样可以节省大量等待物理沉降的 step 时间
-        should_heavy_reset = (self.reset_counter % 20 == 0)
+        should_heavy_reset = (self.reset_counter % 5 == 0)
         self.reset_counter += 1
 
         if should_heavy_reset:
