@@ -80,6 +80,8 @@ class WebotsGridCarEnv(gym.Env):
         self.prev_agent_pos = None
         # 记录卡住的步数
         self.stuck_steps = 0
+        # 记录最近 50 步的角速度符号(防兜圈)
+        self.direction_history = []
 
     def _get_real_pose(self):
         """获取 3D 坐标和偏航角(Yaw)"""
@@ -197,9 +199,18 @@ class WebotsGridCarEnv(gym.Env):
         pressure_zone = raw_range_2d[0:75, :]
         min_dist_pressure = np.min(pressure_zone)
 
+        # 记录当前动作的转向方向：1 为左，-1 为右，0 为直行（防兜圈）
+        current_dir = np.sign(target_omega) if abs(target_omega) > 0.1 else 0
+        self.direction_history.append(current_dir)
+        if len(self.direction_history) > 60:  # 只保留最近 1 秒左右的数据
+            self.direction_history.pop(0)
+
         terminated = False
 
-
+        # --- 优先级 1：终点判定 (2D) ---
+        if dist_2d < 0.8:
+            print("Goal Reached!")
+            return self._get_obs(), 400.0, True, False, {}
 
         # --- 优先级 2：死亡判定 (注意这里的碰撞逻辑变化) ---
         # 边界检查
@@ -218,19 +229,17 @@ class WebotsGridCarEnv(gym.Env):
             if movement < 0.01 or spinning_too_much:
                 self.stuck_steps += 1
             else:
-                self.stuck_steps = 0
+                # 采用“缓慢衰减”策略，比直接归零更能对付“走一步停两秒”的滑头模型
+                self.stuck_steps = max(0, self.stuck_steps - 5)
 
-            if self.stuck_steps >= 150:  # 稍微放宽到 150 步
+            if self.stuck_steps >= 80:  # 稍微放宽到 150 步
                 is_stuck = True
                 print("Spinning or Stuck Detected! Resetting...")
 
+
+
         # 更新上一次的位置，供下一步使用
         self.prev_agent_pos = agent_pos.copy()
-
-# --- 优先级 1：终点判定 (2D) ---
-        if dist_2d < 0.8:
-            print("Goal Reached!")
-            return self._get_obs(), 150.0, True, False, {}
 
         # 只要满足 边界、碰撞、翻车 或 卡死 任意一个，就重置环境
         if out_of_bounds or collision or flipped or is_stuck:
@@ -238,8 +247,9 @@ class WebotsGridCarEnv(gym.Env):
                 print(f"Flipped Over! (Pitch/Roll exceeded 70 deg)")
                 reward = -100.0
             elif is_stuck:
-                print("Stuck Detected! (No movement)")
-                reward = -20.0
+                cause = "Spinning" if spinning_too_much else "Stuck"
+                print(f">>> {cause} Detected! (Steps: {self.stuck_steps})")
+                reward = -30.0
             elif collision:
                 print(f"Hit Obstacle! (Dist: {min_dist_collision:.2f}m)")
                 reward = -50.0
@@ -254,35 +264,55 @@ class WebotsGridCarEnv(gym.Env):
             return self._get_obs(), float(reward), True, False, {}
 
         # --- 优先级 3：过程奖励 (Reward Shaping) ---
+        # 0. 时间惩罚
+        reward = -0.01
         # 1. 3D 距离增量奖
-        reward = (self.prev_dist_3d - dist_3d) * 15.0
-        self.prev_dist_3d = dist_3d
+        # dist_reward = (self.prev_dist_3d - dist_3d) * 15.0
+        # reward += dist_reward   #用 +=，把距离奖加到基础的时间惩罚上
+        max_range = 35.0
+        # 计算归一化距离比，用 clip 保证在 [0, 1] 之间，防止意外
+        dist_ratio = np.clip(dist_3d / max_range, 0.0, 1.0)
+        # 潜力奖：离得越近，分越高（最高 1.5，最低 0）
+        potential_reward = (1.0 - dist_ratio) * 0.5
+        reward += potential_reward
 
-        #
+        self.prev_dist_3d = dist_3d
 
         # 2. 航向引导奖
         target_angle = np.arctan2(self.goal_pos[2] - agent_pos[2], self.goal_pos[0] - agent_pos[0])
         # 这里的 _normalize_angle 已经改成了返回弧度
         angle_diff_rad = self._normalize_angle(target_angle - agent_theta)
 
-        if target_v > 0.1:
-            # 归一化到 [0, 1]，0 代表背对目标，1 代表正对目标
-            reward += 0.5 * (1.0 - abs(angle_diff_rad) / np.pi) * (target_v / self.max_linear_speed)
-        else:
-            # 如果线速度太小却在转弯，稍微扣一点分
-            reward -= 0.05
+        if target_v > 0.3:  # 提高门槛，只有冲起来才给高分
+            reward += 1.5 * (1.0 - abs(angle_diff_rad) / np.pi) * (target_v / self.max_linear_speed)
+        elif target_v < 0.15:
+            reward -= 0.1  # 龟速行驶也要扣钱，除非你在终点门口
         # 3. 姿态稳定性惩罚 (由于 4 米落差，这个很重要)
         # 惩罚绝对值，鼓励寻找平坦路径
-        reward -= abs(pitch) * 0.1
+        if abs(pitch) > 0.35:#坡度超过 20度 (约 0.35 rad) 时才开始惩罚
+            reward -= (abs(pitch) - 0.35) * 0.1
 
         # 4. 近场磁铁奖与非线性压力场
         if dist_3d < 3.0:
             reward += 5.0 * (3.0 - dist_3d)
 
-        # 使用压力场区域的最小值进行避障惩罚
-        if min_dist_pressure < 0.6:
-            reward -= 1.0 * (0.6 - min_dist_pressure) ** 2
+        #5.使用压力场区域的最小值进行避障惩罚
+        if min_dist_pressure < 0.4:
+            reward -= 1.0 * (0.4 - min_dist_pressure) ** 2
 
+        #6. 严厉打击不必要的剧烈转向
+        reward -= 0.5 * (abs(target_omega) / self.max_angular_speed)
+
+        # 计算方向的一致性：如果 60 步里有 50 步都在往同一个方向转
+        if len(self.direction_history) >= 60:
+            sum_dir = sum(self.direction_history)
+            if abs(sum_dir) > 45:  # 严重倾向于单向转圈
+                reward -= 0.5  # 给一个很重的惩罚，让它觉得转圈“极度烧钱”
+
+        if self.robot.getTime() % 0.5 < 0.05:
+            # angle_to_goal_h 是弧度，我们转成角度 (degree) 更直观
+            deg = np.degrees(angle_diff_rad)
+            print(f"DEBUG -> 距离: {dist_3d:.2f}m | 水平夹角: {deg:.1f}° | 线速度: {target_v:.2f}")
 
         return self._get_obs(), float(reward), False, False, {}
 

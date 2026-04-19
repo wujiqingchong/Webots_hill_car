@@ -53,7 +53,7 @@ DEF UNEVE_TERRAIN UnevenTerrain {
       scale 10 10
     }
   }
-  randomSeed 1042
+  randomSeed 8523
   flatCenter TRUE
 }
 Wall {
