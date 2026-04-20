@@ -1,11 +1,21 @@
 import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
+from ultralytics import YOLO
+
 from controller import Supervisor
+from yolo_model import *
 
 class WebotsGridCarEnv(gym.Env):
     def __init__(self, size: int = 100):
         super().__init__()
+        # 0. 加载 YOLO 模型（只加载一次）
+        print(">>> 正在初始化 YOLOv8...")
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.yolo_model = YOLO('yolov8s.pt').to(self.device)
+        # 这一步把外部函数变成类的方法
+        self.process_camera_yolo = process_camera_yolo.__get__(self)
+
         # 1. 初始化 Webots Supervisor
         self.robot = Supervisor()
         self.timestep = int(self.robot.getBasicTimeStep())
@@ -16,20 +26,18 @@ class WebotsGridCarEnv(gym.Env):
         self.trans_field = self.robot_node.getField("translation")
         self.rot_field = self.robot_node.getField("rotation")
 
-        # 地形句柄 (注意：检查你的 DEF 是否真的是 UNEVE_TERRAIN 少个 N)
+        # 3.地形句柄 (注意：检查你的 DEF 是否真的是 UNEVE_TERRAIN 少个 N)
         self.terrain_node = self.robot.getFromDef("UNEVE_TERRAIN")
         self.seed_field = self.terrain_node.getField("randomSeed")
 
-        # 3. 获取目标点（光柱）句柄
+        # 4.获取目标点（光柱）句柄
         self.goal_node = self.robot.getFromDef("GOAL_MARKER")
         # self.goal_pos = np.array([-11.6, 0.32, 54.6])  # 存储 3D 坐标
         trans_field = self.goal_node.getField("translation")
-        # 读取当前在 Webots 界面中看到的坐标 [x, y, z]
         goal_coords = trans_field.getSFVec3f()
-        # 更新逻辑层面的目标位置
         self.goal_pos = np.array(goal_coords)
 
-        # 4. 获取电机 (Pioneer 3-AT)
+        # 5. 获取电机 (Pioneer 3-AT)
         self.motors = []
         for name in ['front left wheel', 'front right wheel', 'back left wheel', 'back right wheel']:
             m = self.robot.getDevice(name)
@@ -37,18 +45,22 @@ class WebotsGridCarEnv(gym.Env):
             m.setVelocity(0.0)
             self.motors.append(m)
 
-        # 5. 获取传感器
+        # 6. 获取传感器
         self.rangefinder = self.robot.getDevice("range-finder")
         self.rangefinder.enable(self.timestep)
         self.gps = self.robot.getDevice("gps")
         self.gps.enable(self.timestep)
         self.compass = self.robot.getDevice("compass")
         self.compass.enable(self.timestep)
-
-        # 新增：IMU 传感器用于感知坡度（需要在 Webots 中给小车加一个 InertialUnit 节点）
+        #IMU 传感器用于感知坡度
         self.imu = self.robot.getDevice("inertial unit")
         if self.imu:
             self.imu.enable(self.timestep)
+        # 初始化相机
+        self.camera = self.robot.getDevice("camera")  # 确保 DEF 名称一致
+        self.camera.enable(64)  # 64ms 采样一次，不需要太快，节省 CPU
+        self.camera_width = self.camera.getWidth()
+        self.camera_height = self.camera.getHeight()
 
         # 6. 获取 11 棵树的句柄
         self.obs_nodes = []
@@ -87,6 +99,8 @@ class WebotsGridCarEnv(gym.Env):
         self.stuck_steps = 0
         # 记录最近 50 步的角速度符号(防兜圈)
         self.direction_history = []
+        #记录步进次数，用给yolo
+        self.steps_counter=0
 
     def _get_real_pose(self):
         """获取 3D 坐标和偏航角(Yaw)"""
@@ -175,6 +189,12 @@ class WebotsGridCarEnv(gym.Env):
         for _ in range(4):
             if self.robot.step(self.timestep) == -1: break
         self.current_v, self.current_omega = target_v, target_omega
+
+        # 每隔 10 步运行一次 YOLO，平衡性能
+        if self.steps_counter % 10 == 0:
+            self.process_camera_yolo()
+
+        self.steps_counter += 1
 
         # 2. 获取位置和姿态
         agent_pos, agent_theta = self._get_real_pose()

@@ -29,8 +29,8 @@ WorldInfo {
   ]
 }
 Viewpoint {
-  orientation 0.5302390581596497 -0.778497893289823 -0.3358386090747688 4.917249093532208
-  position 82.13209525058588 73.9030331692206 16.881053321460016
+  orientation 0.3254128226892316 -0.9233406044839323 -0.20383479325344153 5.091030614485468
+  position 103.98532434558575 39.249324596247256 81.15026097959336
   near 1
   follow "moose"
 }
@@ -90,6 +90,9 @@ DEF PLANE Solid {
   ]
   name "plane"
   boundingObject USE PLANE_SHAPE
+}
+TeslaModel3Simple {
+  translation 9.79 0.45 63.41
 }
 AdvertisingBoard {
   translation -18.21 6.03 63.24
@@ -248,6 +251,13 @@ Pioneer3at {
     InertialUnit {
     }
     Camera {
+      translation 0 0.2 -0.25
+      fieldOfView 1.52
+      width 640
+      height 640
     }
   ]
+}
+Pedestrian {
+  translation 49.03 1.27 53.28
 }

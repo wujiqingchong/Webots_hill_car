@@ -3,6 +3,8 @@ import numpy as np
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv
+import torch
+import cv2
 
 # 导入你写的环境类
 from model import WebotsGridCarEnv
