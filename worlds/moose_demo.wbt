@@ -29,8 +29,8 @@ WorldInfo {
   ]
 }
 Viewpoint {
-  orientation 0.6092398152933265 -0.671693699922377 -0.4214907127635686 4.68285466109314
-  position 86.64799413559882 134.27339983490864 51.2926824123785
+  orientation 0.5302390581596497 -0.778497893289823 -0.3358386090747688 4.917249093532208
+  position 82.13209525058588 73.9030331692206 16.881053321460016
   near 1
   follow "moose"
 }
@@ -39,7 +39,7 @@ TexturedBackground {
 TexturedBackgroundLight {
   luminosity 0.8
 }
-DEF ELEVATION_GRID Solid {
+DEF UNEVE_TERRAIN Solid {
   translation -25 0.01 -25
   children [
     Shape {
@@ -91,13 +91,42 @@ DEF PLANE Solid {
   name "plane"
   boundingObject USE PLANE_SHAPE
 }
+AdvertisingBoard {
+  translation -18.21 6.03 63.24
+  rotation 0 1 0 -1.5707953071795862
+  frontTexture [
+    "C:/Users/LiXiang/Pictures/QQ_1773626718953.jpg"
+  ]
+  backTexture [
+    "C:/Users/LiXiang/Pictures/QQ_1773626718953.jpg"
+  ]
+  displayWidth 12
+  displayHeight 12
+  frameThickness 1
+}
+DEF GOAL_MARKER Solid {
+  translation 15.2 0.32 -18.64
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0 1 0
+        transparency 0.5
+        emissiveColor 0 1 0
+      }
+      geometry Cylinder {
+        height 20
+        radius 0.5
+      }
+    }
+  ]
+  name "solid(1)"
+}
 RectangleArena {
   translation 0 0 50
 }
 Moose {
   translation 45.654 0.381337 49.2676
   rotation 0.02662578719492182 0.9985135197872052 -0.04755857712776363 -3.061695307179586
-  controller "moose_path_following"
   bodySlot [
     RangeFinder {
       translation 1.5 0 0.1
@@ -176,25 +205,49 @@ DEF tree13 Sassafras {
   name "sassafras tree(13)"
 }
 Wall {
-  translation -11.1151 0 1.34472
-  rotation 0 1 0 1.0472
-  size 76 1.5 0.2
+  translation -19.7114 2.84217e-14 22.5005
+  rotation 0 1 0 1.4398996938995747
+  size 102 1.5 0.2
 }
 Wall {
-  translation 55.235 0 30.6304
-  rotation 0 -1 0 -1.3090053071795866
+  translation 62.7329 0 31.0734
+  rotation 0 -1 0 -1.511810306100425
   name "wall(1)"
   size 95 1.5 0.2
 }
 Wall {
-  translation 36.6248 0 -23.2152
-  rotation 0 1 0 2.8798
+  translation 26.4303 0 -21.1061
+  rotation 0 1 0 3.0129496938995746
   name "wall(2)"
-  size 63 1.5 0.2
+  size 81 3.3 0.2
 }
 Wall {
-  translation 5.48267 0 54.9687
-  rotation 0 0.9999999999999999 0 2.6180053071795863
+  translation 13.3627 0 72.8587
+  rotation 0 1 0 -3.1415853071795863
   name "wall(3)"
-  size 86 3 0.2
+  size 94 3 0.2
+}
+Pioneer3at {
+  translation 53.5821 0.2 41.16
+  rotation 0 1 0 0.785398
+  controller "<extern>"
+  supervisor TRUE
+  extensionSlot [
+    GPS {
+    }
+    Compass {
+    }
+    RangeFinder {
+      translation 0 0.2 -0.25
+      fieldOfView 1.52
+      width 160
+      height 90
+      minRange 0.07
+      maxRange 2
+    }
+    InertialUnit {
+    }
+    Camera {
+    }
+  ]
 }
