@@ -26,9 +26,9 @@
 - **探索视觉识别**：接入 YOLOv8s，对相机画面中的目标进行检测。
 
 
-## 技术与架构
+## 技术与架构 | Technical Approach
 
-**技术栈**：Webots · Python · Gymnasium · Stable-Baselines3 / PPO · NumPy · YOLOv8s · OpenCV
+**技术栈**：Webots · Gymnasium · Stable-Baselines3 / PPO · YOLOv8s · OpenCV
 
 ```mermaid
 flowchart TD
@@ -44,7 +44,3 @@ flowchart TD
     F --> G["YOLOv8s 目标检测"]
     G --> H["检测结果输出"]
 ```
-
-环境代码将目标信息、32 路深度采样、速度和俯仰角组成 **38 维观测**；策略输出 **2 维连续动作**，分别控制前进速度与转向。Supervisor 用于管理小车、障碍和目标的位置。
-
-> **项目状态**：大场景仍处于探索阶段，场景与环境代码尚需对齐；仓库不附带训练权重。

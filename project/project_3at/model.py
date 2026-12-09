@@ -26,7 +26,7 @@ class WebotsGridCarEnv(gym.Env):
         self.trans_field = self.robot_node.getField("translation")
         self.rot_field = self.robot_node.getField("rotation")
 
-        # 3.地形句柄 (注意：检查你的 DEF 是否真的是 UNEVE_TERRAIN 少个 N)
+        # 3.地形句柄
         self.terrain_node = self.robot.getFromDef("UNEVE_TERRAIN")
         self.seed_field = self.terrain_node.getField("randomSeed")
 
@@ -62,15 +62,15 @@ class WebotsGridCarEnv(gym.Env):
         self.camera_width = self.camera.getWidth()
         self.camera_height = self.camera.getHeight()
 
-        # 6. 获取 11 棵树的句柄
+        # 7. 获取树的句柄
         self.obs_nodes = []
-        for i in range(16):  # 对应你说的 13 棵树
+        for i in range(16):  # 树的数量16棵
             node = self.robot.getFromDef(f"tree{i}")
             if node:
                 self.obs_nodes.append(node)
 
-        # 7. 观测空间 (22维)
-        # 目标(3)+Rangefinder(16)+速度(2)+俯仰角(1) = 22
+        # 8. 观测空间 (22维)
+        # 目标(3)+Rangefinder(32)+速度(2)+俯仰角(1) = 38
         self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(38,), dtype=np.float32)
 
         # 动作空间保持不变
@@ -80,11 +80,11 @@ class WebotsGridCarEnv(gym.Env):
             dtype=np.float32
         )
 
-        # 8. 机器人物理结构参数 (Pioneer 3-AT 标准值)
+        # 9. 机器人物理结构参数 (Pioneer 3-AT 标准值)
         self.wheel_radius = 0.11  # 轮子半径 (米)
         self.wheel_base = 0.4  # 左右轮间距 (米)
 
-        # 8. 物理限制
+        # 10. 物理限制
         self.max_linear_speed = 0.5
         self.max_angular_speed = 1.0
 
