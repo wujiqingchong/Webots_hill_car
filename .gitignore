@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# IDE and local settings
+.idea/
+.vscode/
+
+# Webots local state
+*.wbproj
+*.wbproj.bak
+
+# Training outputs and downloaded weights
+**/models/
+**/logs/
+**/runs/
+*.tfevents.*
+*.pt
+
+# Local source material and large media (add curated demos to assets/)
+/4.27.pptx
+/project/project_3at/IMG20260921082112.png
+
+# OS files
+.DS_Store
+Thumbs.db
