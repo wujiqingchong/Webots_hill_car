@@ -44,3 +44,7 @@ flowchart TD
     F --> G["YOLOv8s 目标检测"]
     G --> H["检测结果输出"]
 ```
+
+## 许可 | License
+
+本项目原创代码及场景修改部分采用 [Apache License 2.0](LICENSE)。Webots 内置模型、示例资源及 `assets/` 中的展示图片与 GIF 不因本仓库的许可证而改变其原有权利归属；复用这些素材前请分别核对其许可。
